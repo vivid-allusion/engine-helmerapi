@@ -1,0 +1,34 @@
+id = "template-image-to-video"
+label = "Template · Image To Video"
+category = "VID"
+platform = "template"
+endpoint = "template/image-to-video"
+description = "An image-to-video model with a primary opening frame and one optional closing frame. The two media keys are declared here so the Engine never has to guess one."
+
+[pricing]
+cost_per_second = 0.05
+currency = "USD"
+note = "Placeholder price."
+
+[general]
+kind = "video"
+prompt = "required"
+image_url_param = "image_url"
+slots = ["last_image_url"]
+duration_param_name = "duration_seconds"
+
+[params.duration_seconds]
+label = "Duration Seconds"
+type = "integer"
+default = 5
+min = 2
+max = 10
+
+[params.resolution]
+label = "Resolution"
+type = "select"
+default = "720p"
+options = [
+  { value = "480p", label = "480p" },
+  { value = "720p", label = "720p" },
+]

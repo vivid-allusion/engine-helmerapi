@@ -1,0 +1,35 @@
+[project]
+name = "engine-template"
+version = "0.1.0"
+description = "The skeleton an engine starts from: Replicate-shaped submit, poll and download, a TOML catalogue, status.json, and the shared conformance suite passing out of the box."
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "PyYAML>=6.0",
+]
+
+[project.scripts]
+new-engine = "new_engine:main"
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["engine_template"]
+py-modules = ["new_engine"]
+
+[tool.setuptools.package-data]
+engine_template = [
+    "endpoints/**/*.toml",
+    "endpoints/**/*.gitkeep",
+    "profiles/standby/**/*.yaml",
+    "status.json",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

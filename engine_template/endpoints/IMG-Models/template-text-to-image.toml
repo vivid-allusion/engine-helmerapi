@@ -1,0 +1,66 @@
+id = "template-text-to-image"
+label = "Template · Text To Image"
+category = "IMG"
+platform = "template"
+endpoint = "template/text-to-image"
+description = "A text-to-image model. Replace this file with a real model from the provider's own catalogue: one TOML per model, every parameter the provider accepts, no parameter it does not."
+
+[pricing]
+base_cost = 0.01
+currency = "USD"
+note = "Placeholder price. Never ship a guess: take it from the provider's own pricing page."
+
+[general]
+kind = "image"
+prompt = "required"
+
+[params.aspect_ratio]
+label = "Aspect Ratio"
+type = "select"
+default = "1:1"
+options = [
+  { value = "1:1", label = "1:1" },
+  { value = "16:9", label = "16:9" },
+  { value = "9:16", label = "9:16" },
+]
+
+[params.num_outputs]
+label = "Number of Images"
+type = "integer"
+default = 1
+min = 1
+max = 4
+
+[params.output_format]
+label = "Output Format"
+type = "select"
+default = "png"
+options = [
+  { value = "png", label = "png" },
+  { value = "jpeg", label = "jpeg" },
+]
+
+[params.seed]
+label = "Seed"
+type = "integer"
+default = 0
+min = 0
+max = 4294967295
+
+[params.guidance]
+label = "Guidance"
+type = "number"
+default = 7.5
+min = 1
+max = 20
+
+[params.enhance]
+label = "Enhance Prompt"
+type = "boolean"
+default = false
+
+[params.negative_prompt]
+label = "Negative Prompt"
+type = "text"
+default = ""
+

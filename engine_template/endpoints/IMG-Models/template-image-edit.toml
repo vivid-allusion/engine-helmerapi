@@ -1,0 +1,32 @@
+id = "template-image-edit"
+label = "Template · Image Edit"
+category = "IMG"
+platform = "template"
+endpoint = "template/image-edit"
+description = "An edit model: media is required and the prompt is optional, so a run can restyle quietly or follow a sentence. The optional mode is declared here so the Engine knows an empty prompt is allowed rather than a mistake."
+
+[pricing]
+base_cost = 0.03
+currency = "USD"
+note = "Placeholder price."
+
+[general]
+kind = "image"
+prompt = "optional"
+image_url_param = "image_url"
+
+[params.strength]
+label = "Strength"
+type = "number"
+default = 0.75
+min = 0
+max = 1
+
+[params.output_format]
+label = "Output Format"
+type = "select"
+default = "png"
+options = [
+  { value = "png", label = "png" },
+  { value = "jpeg", label = "jpeg" },
+]
