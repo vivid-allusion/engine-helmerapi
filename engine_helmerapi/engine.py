@@ -179,15 +179,13 @@ class Engine:
             return [self._error(item, expected, media_type, str(exc), api_payload=api_payload)]
 
         except Exception as exc:  # noqa: BLE001 - classified, then reported per file
-            self._emit(f"{prefix} Error: {exc}", level="error", current=current,
+            sentence, code, action = transport.explain(exc, self._client())
+            self._emit(f"{prefix} Error: {sentence}", level="error", current=current,
                        total=total, api_payload=api_payload)
-            output = self._error(item, expected, media_type, str(exc), api_payload=api_payload)
+            output = self._error(item, expected, media_type, sentence, api_payload=api_payload,
+                                 error_code=code, action=action)
             if transport.is_batch_fatal(exc):
-                self._emit(
-                    f"{prefix} 🛑 Fatal provider error — aborting batch. "
-                    f"Check the key, balance or spend cap. ({exc})",
-                    level="error",
-                )
+                self._emit(f"{prefix} 🛑 The run stops here.", level="error")
                 if stop is not None:
                     stop.set()
                 return [output]
@@ -339,8 +337,12 @@ class Engine:
         media_type: str,
         message: str,
         api_payload: dict | None = None,
+        error_code: str | None = None,
+        action: str = "skip",
     ) -> OutputFile:
-        metadata = {"api_payload": api_payload} if api_payload else {}
+        metadata = {"error_code": error_code, "action": action}
+        if api_payload:
+            metadata["api_payload"] = api_payload
         return OutputFile(
             source_path=item.path,
             status="error",

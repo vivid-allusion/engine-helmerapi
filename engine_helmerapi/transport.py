@@ -26,9 +26,9 @@ USER_AGENT = "engine-helmerapi/0.1"
 _MAX_ERROR_CHARS = 600
 
 #: HTTP statuses and provider codes where every remaining input fails the same
-#: way: the key is bad, the balance is short, a cap is reached, or the account
-#: is not allowed to run models at all.
-FATAL_STATUSES = frozenset({401, 402, 403})
+#: way: the key is bad, a cap is reached, or the account is not allowed to run
+#: models at all.
+FATAL_STATUSES = frozenset({401, 403})
 FATAL_TOKENS = (
     "insufficient",
     "payment",
@@ -41,9 +41,29 @@ FATAL_TOKENS = (
 )
 
 #: Transient: waiting and trying again is the documented advice.
-RETRYABLE_STATUSES = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
+RETRYABLE_STATUSES = frozenset({408, 425, 429, 500, 502, 503, 504})
 RETRYABLE_TOKENS = ("rate limit", "ratelimit", "throttl", "too many", "high demand",
                     "temporarily unavailable", "timeout", "timed out")
+
+#: The gateway's error codes (contracts v0.3 §3) as the engine's own sentence
+#: and what the person can do: skip the file, wait, retry later, or stop.
+SAYS = {
+    "insufficient_credits": (
+        "You are out of Helmer credits: your balance is {balance}. Top up with Buy credits; "
+        "this file was skipped and the run goes on.", "skip"),
+    "generations_off": ("Helmer generations are coming soon; they are not open yet.", "stop"),
+    "scope_missing": ("This Helmer key is not switched on for generations yet.", "stop"),
+    "frozen": ("Your Helmer account is frozen, so it cannot run generations.", "stop"),
+    "unauthenticated": ("The Helmer key was not accepted; enter the Helmer key again.", "stop"),
+    "model_unavailable": ("This model is not available to your account or in your region.", "skip"),
+    "idempotency_conflict": (
+        "Helmer already holds a different job for this file in this run, so it was not sent again.", "skip"),
+    "limit": ("Helmer is still at its limit for your account; wait a while, then run this file again.", "wait"),
+    "provider_unavailable": ("The model is unavailable right now; try again later.", "retry"),
+}
+#: The code a status stands for when the gateway sent none.
+_CODE_BY_STATUS = {401: "unauthenticated", 402: "insufficient_credits", 429: "limit",
+                   503: "provider_unavailable"}
 
 
 class ProviderError(RuntimeError):
@@ -70,7 +90,8 @@ class ProviderError(RuntimeError):
 
     @property
     def code(self):
-        return self.payload.get("code")
+        error = self.payload.get("error")
+        return error.get("code") if isinstance(error, dict) else self.payload.get("code")
 
 
 def error_message(payload: dict) -> str:
@@ -96,17 +117,69 @@ def classify_error(exc: Exception) -> str:
     Fatal means the whole batch will fail the same way; retryable means waiting
     helps; other means this one input was wrong and the next may succeed.
     """
+    known = _known_code(exc)
+    if known:
+        return {"stop": "fatal", "skip": "other"}.get(SAYS[known][1], "retryable")
     status = getattr(exc, "status", None) or getattr(exc, "status_code", None)
-    if status in FATAL_STATUSES:
-        return "fatal"
+    # The gateway's own code is the classification; its message is not guessed at.
+    guess = not _code(exc)
     text = str(exc).lower()
-    if any(token in text for token in FATAL_TOKENS):
+    if status in FATAL_STATUSES or guess and any(token in text for token in FATAL_TOKENS):
         return "fatal"
-    if status in RETRYABLE_STATUSES:
-        return "retryable"
-    if any(token in text for token in RETRYABLE_TOKENS):
+    if status in RETRYABLE_STATUSES or guess and any(token in text for token in RETRYABLE_TOKENS):
         return "retryable"
     return "other"
+
+
+def _code(exc: Exception) -> str | None:
+    return exc.code if isinstance(exc, ProviderError) else None
+
+
+def _known_code(exc: Exception) -> str | None:
+    code = _code(exc)
+    if code in SAYS:
+        return code
+    return _CODE_BY_STATUS.get(getattr(exc, "status", None) or getattr(exc, "status_code", None))
+
+
+def explain(exc: Exception, client: "Client") -> tuple[str, str | None, str]:
+    """The engine's own sentence for a failure, the gateway's code, and the
+    action: ``skip``, ``wait``, ``retry`` or ``stop``."""
+    code = _code(exc)
+    status = getattr(exc, "status", None)
+    action = {"fatal": "stop", "retryable": "retry"}.get(classify_error(exc), "skip")
+    known = _known_code(exc)
+    if known:
+        sentence, action = SAYS[known]
+        if known == "insufficient_credits":
+            sentence = sentence.format(balance=_balance(client))
+    elif status == 422:
+        sentence = str(exc)
+    elif status == 200 and code:
+        if exc.payload["error"].get("retryable"):
+            sentence, action = "The job failed at the provider and nothing was saved; try again later.", "retry"
+        else:
+            sentence = "The job failed at the provider and nothing was saved."
+    elif code:
+        sentence = ("The Helmer gateway is having trouble; try again later." if status >= 500
+                    else "The Helmer gateway refused this request.")
+    else:
+        sentence = str(exc)
+    return sentence, code, action
+
+
+def _balance(client: "Client") -> str:
+    """Each mode's available credits in dollars (micro-units, 1200000 = $1.20)."""
+    try:
+        modes = client.request_json("GET", "credits/balance")
+    except Exception:  # noqa: BLE001 - the 402 is still reported without it
+        return "unknown"
+    parts = [
+        f"${mode['available'] / 1_000_000:.2f} ({name})"
+        for name, mode in modes.items()
+        if isinstance(mode, dict) and isinstance(mode.get("available"), (int, float))
+    ]
+    return " and ".join(parts) or "unknown"
 
 
 def is_batch_fatal(exc: Exception) -> bool:

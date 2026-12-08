@@ -38,6 +38,7 @@ def run_batch(engine, inputs: list[InputFile]) -> list[OutputFile]:
                     status="error",
                     error_msg="Skipped: the batch stopped after an unrecoverable error",
                     media_type=engine._media_type(),
+                    metadata={"error_code": None, "action": "stop"},
                 )
             ]
             return

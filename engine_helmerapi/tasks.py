@@ -90,7 +90,8 @@ def await_job(
         if not is_terminal(status):
             continue
         if not is_success(status):
-            raise ProviderError(200, _failure_message(record))
+            error = record.get("error")
+            raise ProviderError(200, _failure_message(record), {"error": error} if isinstance(error, dict) else None)
         emit(f"{prefix} ✅ Job succeeded")
         return record
 
