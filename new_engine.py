@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 TEMPLATE_ROOT = Path(__file__).resolve().parent
-PACKAGE = "engine_vividallusion"
+PACKAGE = "engine_helmerapi"
 
 #: Words that put an operation outside the engine's scope (SCOPE.md).
 #: Transcription and embeddings are not generation: no Generator reads them.
@@ -709,11 +709,11 @@ def rewrite_identity(destination: Path, provider: str, display: str, homepage: s
                      base_url: str, submit_path: str, status_path: str) -> None:
     package = f"engine_{provider}"
     replacements = [
-        ("engine_vividallusion", package),
-        ('PLATFORM = "vividallusion"', f'PLATFORM = "{provider}"'),
-        ('PLATFORM: str = "vividallusion"', f'PLATFORM: str = "{provider}"'),
-        ('PROVIDER_NAME = "Vivid Allusion"', f'PROVIDER_NAME = "{display}"'),
-        ('PROVIDER_NAME: str = "Vivid Allusion"', f'PROVIDER_NAME: str = "{display}"'),
+        ("engine_helmerapi", package),
+        ('PLATFORM = "helmerapi"', f'PLATFORM = "{provider}"'),
+        ('PLATFORM: str = "helmerapi"', f'PLATFORM: str = "{provider}"'),
+        ('PROVIDER_NAME = "Helmer API"', f'PROVIDER_NAME = "{display}"'),
+        ('PROVIDER_NAME: str = "Helmer API"', f'PROVIDER_NAME: str = "{display}"'),
         ("https://helmer.sh", homepage),
         ("HELMER_API_KEY", f"{provider.upper()}_API_KEY"),
         ('BASE_URL: str = transport.DEFAULT_BASE_URL', f'BASE_URL: str = "{base_url}"'),
@@ -721,7 +721,7 @@ def rewrite_identity(destination: Path, provider: str, display: str, homepage: s
         ('STATUS_PATH = "generations/{id}"', f'STATUS_PATH = "{status_path}"'),
         ('ALLOWED_HOSTS = ("pay.helmer.sh", "pay-staging.helmer.sh")',
          f'ALLOWED_HOSTS = ("{urlsplit(base_url).hostname}",)'),
-        ('USER_AGENT = "engine-vividallusion/0.1"', f'USER_AGENT = "{package}/0.1"'),
+        ('USER_AGENT = "engine-helmerapi/0.1"', f'USER_AGENT = "{package}/0.1"'),
         ('DEFAULT_BASE_URL = "https://pay.helmer.sh/v1"', f'DEFAULT_BASE_URL = "{base_url}"'),
     ]
     for path in destination.rglob("*"):

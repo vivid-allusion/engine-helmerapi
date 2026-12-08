@@ -1,4 +1,4 @@
-# AGENTS.md — engine-vividallusion
+# AGENTS.md — engine-helmerapi
 
 Rules for anyone changing the skeleton, and for anyone starting an engine from
 it.
@@ -6,7 +6,7 @@ it.
 ## The property to protect
 
 **The engine is green out of the box.** Its own tests pass and the shared
-conformance suite passes against the built-in `va/*` models. A stranger's
+conformance suite passes against the built-in `helmer/*` models. A stranger's
 first run must be green before they change anything, so any red afterwards is
 their change.
 

@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from engine_vividallusion.catalog import (  # noqa: E402
+from engine_helmerapi.catalog import (  # noqa: E402
     CATEGORY_DIRS,
     Catalog,
     EndpointSpec,
@@ -20,7 +20,7 @@ from engine_vividallusion.catalog import (  # noqa: E402
     load_catalog,
 )
 
-PACKAGE = Path(__file__).resolve().parent.parent / "engine_vividallusion"
+PACKAGE = Path(__file__).resolve().parent.parent / "engine_helmerapi"
 
 
 def copy_catalogue(tmp_path):
@@ -36,7 +36,7 @@ def write_status(tmp_path, payload):
 
 def test_the_shipped_catalogue_parses():
     catalog = load_catalog()
-    assert catalog.models() == ["va/google/nano-banana-2.1"]
+    assert catalog.models() == ["helmer/google/nano-banana-2.1"]
 
 
 def test_every_entry_declares_a_category_that_matches_its_folder():
@@ -77,7 +77,7 @@ def shapes(tmp_path):
 
 def test_prompt_modes_are_read_from_the_entry(tmp_path):
     catalog = shapes(tmp_path)
-    assert load_catalog().get("va/google/nano-banana-2.1").prompt_required
+    assert load_catalog().get("helmer/google/nano-banana-2.1").prompt_required
     assert catalog.get("x/upscale").prompt_never
     assert not catalog.get("x/upscale").prompt_required
 
@@ -94,30 +94,30 @@ def test_media_keys_and_slots_are_read_from_the_entry(tmp_path):
 
 def test_a_model_nobody_has_called_is_experimental():
     catalog = load_catalog()
-    assert catalog.status("va/google/nano-banana-2.1") == "experimental"
+    assert catalog.status("helmer/google/nano-banana-2.1") == "experimental"
 
 
 def test_status_json_overrides_the_entry(tmp_path):
     root = copy_catalogue(tmp_path)
     write_status(
         tmp_path,
-        {"endpoints": {"va/google/nano-banana-2.1": {"status": "proven", "ok": 5, "fail": 0}}},
+        {"endpoints": {"helmer/google/nano-banana-2.1": {"status": "proven", "ok": 5, "fail": 0}}},
     )
     catalog = load_catalog(root)
-    assert catalog.status("va/google/nano-banana-2.1") == "proven"
-    assert catalog.status("va/google/other-model") == "experimental"
+    assert catalog.status("helmer/google/nano-banana-2.1") == "proven"
+    assert catalog.status("helmer/google/other-model") == "experimental"
 
 
 def test_a_plain_string_status_is_accepted(tmp_path):
     root = copy_catalogue(tmp_path)
-    write_status(tmp_path, {"endpoints": {"va/google/nano-banana-2.1": "beta"}})
-    assert load_catalog(root).status("va/google/nano-banana-2.1") == "beta"
+    write_status(tmp_path, {"endpoints": {"helmer/google/nano-banana-2.1": "beta"}})
+    assert load_catalog(root).status("helmer/google/nano-banana-2.1") == "beta"
 
 
 def test_a_bogus_status_value_is_ignored(tmp_path):
     root = copy_catalogue(tmp_path)
-    write_status(tmp_path, {"endpoints": {"va/google/nano-banana-2.1": {"status": "amazing"}}})
-    assert load_catalog(root).status("va/google/nano-banana-2.1") == "experimental"
+    write_status(tmp_path, {"endpoints": {"helmer/google/nano-banana-2.1": {"status": "amazing"}}})
+    assert load_catalog(root).status("helmer/google/nano-banana-2.1") == "experimental"
 
 
 def test_a_malformed_status_file_degrades_without_raising(tmp_path):
@@ -125,13 +125,13 @@ def test_a_malformed_status_file_degrades_without_raising(tmp_path):
     (tmp_path / "status.json").write_text("{not json", encoding="utf-8")
     catalog = load_catalog(root)
     assert len(catalog) == 1
-    assert catalog.status("va/google/nano-banana-2.1") == "experimental"
+    assert catalog.status("helmer/google/nano-banana-2.1") == "experimental"
 
 
 def test_a_status_file_of_the_wrong_shape_degrades(tmp_path):
     root = copy_catalogue(tmp_path)
     write_status(tmp_path, ["not", "a", "mapping"])
-    assert load_catalog(root).status("va/google/nano-banana-2.1") == "experimental"
+    assert load_catalog(root).status("helmer/google/nano-banana-2.1") == "experimental"
 
 
 def test_a_missing_catalogue_is_empty_not_an_error(tmp_path):

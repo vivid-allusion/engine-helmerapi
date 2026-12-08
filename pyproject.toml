@@ -1,7 +1,7 @@
 [project]
-name = "engine-vividallusion"
+name = "engine-helmerapi"
 version = "0.1.0"
-description = "Vivid Allusion in Helmer: runs jobs on the Helmer key through the Helmer gateway."
+description = "The Helmer API in Helmer: runs jobs on the Helmer key through the Helmer gateway."
 requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = []
@@ -20,11 +20,11 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["engine_vividallusion"]
+packages = ["engine_helmerapi"]
 py-modules = ["new_engine"]
 
 [tool.setuptools.package-data]
-engine_vividallusion = [
+engine_helmerapi = [
     "endpoints/**/*.toml",
     "endpoints/**/*.gitkeep",
     "profiles/standby/**/*.yaml",

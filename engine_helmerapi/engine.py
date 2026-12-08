@@ -46,8 +46,8 @@ STATUS_PATH = "generations/{id}"
 
 
 class Engine:
-    PLATFORM: str = "vividallusion"
-    PROVIDER_NAME: str = "Vivid Allusion"
+    PLATFORM: str = "helmerapi"
+    PROVIDER_NAME: str = "Helmer API"
     PROVIDER_HOMEPAGE: str = "https://helmer.sh"
     API_KEY_ENV_VAR: str = "HELMER_API_KEY"
     API_KEY_PATTERN: str = r".+"

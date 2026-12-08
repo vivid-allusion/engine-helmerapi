@@ -10,12 +10,12 @@ from __future__ import annotations
 from engine_conformance import Behaviours, Call, Connector, Provider
 
 
-class VividAllusionConnector(Connector):
-    package = "engine_vividallusion"
+class HelmerApiConnector(Connector):
+    package = "engine_helmerapi"
 
     #: The seed has one model shape: a required prompt and no media. The other
     #: roles are absent, so the rules that need them skip with that reason.
-    entries = {"text_to_image": "IMG-Models/va-google-nano-banana-2.1.toml"}
+    entries = {"text_to_image": "IMG-Models/helmerapi-google-nano-banana-2.1.toml"}
 
     #: The engine talks to the gateway over urllib, so there is no vendor
     #: library to keep out of the import path.

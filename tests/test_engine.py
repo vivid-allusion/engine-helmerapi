@@ -12,15 +12,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from engine_vividallusion import Engine, EngineError, InputFile  # noqa: E402
-from engine_vividallusion import engine as engine_module  # noqa: E402
-from engine_vividallusion.catalog import Catalog, EndpointSpec, load_catalog  # noqa: E402
-from engine_vividallusion.transport import ProviderError  # noqa: E402
+from engine_helmerapi import Engine, EngineError, InputFile  # noqa: E402
+from engine_helmerapi import engine as engine_module  # noqa: E402
+from engine_helmerapi.catalog import Catalog, EndpointSpec, load_catalog  # noqa: E402
+from engine_helmerapi.transport import ProviderError  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"pixels"
 MP4 = b"\x00\x00\x00\x18ftypmp42" + b"pixels"
 
-T2I = "va/google/nano-banana-2.1"
+T2I = "helmer/google/nano-banana-2.1"
 
 # The seed catalogue has one model shape. The payload builder still has to
 # handle the others, so these stand in for them without being catalogue entries.
@@ -87,7 +87,7 @@ class FakeClient:
 def make_engine(tmp_path, monkeypatch, client, **profile):
     monkeypatch.setattr(Engine, "_client", lambda self: client)
     base = {
-        "platform": "vividallusion",
+        "platform": "helmerapi",
         "endpoint": T2I,
         "media_type": "image",
         "parameters": {},
@@ -324,7 +324,7 @@ def test_a_parallel_run_matches_a_serial_one(tmp_path, monkeypatch):
 
 
 def test_no_standby_profile_ships():
-    from engine_vividallusion import list_standby_profiles
+    from engine_helmerapi import list_standby_profiles
 
     assert list_standby_profiles() == []
 

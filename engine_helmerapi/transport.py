@@ -21,7 +21,7 @@ DEFAULT_BASE_URL = "https://pay.helmer.sh/v1"
 DEFAULT_TIMEOUT = 600.0
 DOWNLOAD_TIMEOUT = 300.0
 RETRY_AFTER_CAP = 300.0
-USER_AGENT = "engine-vividallusion/0.1"
+USER_AGENT = "engine-helmerapi/0.1"
 
 _MAX_ERROR_CHARS = 600
 

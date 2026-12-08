@@ -1,7 +1,7 @@
-# engine-vividallusion
+# engine-helmerapi
 
-Vivid Allusion as a generator in Helmer: it runs on the one Helmer key
-(`HELMER_API_KEY`) through Helmer's own gateway (`docs/contracts.md` v0.3 §3 in
+The Helmer API as a generator in Helmer: it runs on the one Helmer key
+(`HELMER_API_KEY`) through Helmer's own generation service (`docs/contracts.md` v0.3 §3 in
 helmer-gateway). Built from `engine-template`.
 
 - **One address.** The base URL comes from the profile (`base_url`) and is
@@ -24,7 +24,7 @@ server are later rows.
 ## What is in it
 
 ```
-engine_vividallusion/
+engine_helmerapi/
 ├── engine.py          validate → per file → submit → poll → download → result
 ├── datatypes.py       InputFile, OutputFile, ProgressEvent, EngineError
 ├── hosts.py           the gateway hosts the engine will call

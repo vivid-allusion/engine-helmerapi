@@ -1,8 +1,8 @@
-id = "va-google-nano-banana-2.1"
+id = "helmerapi-google-nano-banana-2.1"
 label = "Google · Nano Banana 2.1"
 category = "IMG"
-platform = "vividallusion"
-endpoint = "va/google/nano-banana-2.1"
+platform = "helmerapi"
+endpoint = "helmer/google/nano-banana-2.1"
 status = "coming_soon"
 description = "Google's image model, run through the Helmer gateway. One image a job."
 
