@@ -67,7 +67,7 @@ def test_the_identity_is_renamed_everywhere(tmp_path):
     assert 'SUBMIT_PATH = "generations"' in engine_source
     assert 'STATUS_PATH = "generations/{id}"' in engine_source
     assert "https://api.acme.example/v1" in engine_source
-    assert "engine_template" not in engine_source
+    assert "engine_vividallusion" not in engine_source
 
 
 def test_the_entry_carries_what_the_document_says(tmp_path):

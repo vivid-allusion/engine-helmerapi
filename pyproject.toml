@@ -1,7 +1,7 @@
 [project]
-name = "engine-template"
+name = "engine-vividallusion"
 version = "0.1.0"
-description = "The skeleton an engine starts from: Replicate-shaped submit, poll and download, a TOML catalogue, status.json, and the shared conformance suite passing out of the box."
+description = "Vivid Allusion in Helmer: runs jobs on the Helmer key through the Helmer gateway."
 requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = []
@@ -20,11 +20,11 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["engine_template"]
+packages = ["engine_vividallusion"]
 py-modules = ["new_engine"]
 
 [tool.setuptools.package-data]
-engine_template = [
+engine_vividallusion = [
     "endpoints/**/*.toml",
     "endpoints/**/*.gitkeep",
     "profiles/standby/**/*.yaml",

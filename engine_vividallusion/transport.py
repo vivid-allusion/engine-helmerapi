@@ -15,13 +15,13 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin, urlsplit
 
-DEFAULT_BASE_URL = "https://api.template.invalid/v1"
+DEFAULT_BASE_URL = "https://pay.helmer.sh/v1"
 DEFAULT_TIMEOUT = 600.0
 DOWNLOAD_TIMEOUT = 300.0
 RETRY_AFTER_CAP = 300.0
-USER_AGENT = "engine-template/0.1"
+USER_AGENT = "engine-vividallusion/0.1"
 
 _MAX_ERROR_CHARS = 600
 
@@ -159,6 +159,16 @@ def request_with_retry(
     raise last_exc  # pragma: no cover - the loop returns or raises
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The key must never follow a redirect to another address."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ProviderError(code, f"Refused a redirect from {req.full_url}: the key stays on its own address")
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 class Client:
     """Minimal JSON client. One instance per batch."""
 
@@ -185,10 +195,12 @@ class Client:
             method=method.upper(),
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with _OPENER.open(request, timeout=self.timeout) as response:
                 body = response.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
             raise self._http_error(exc) from None
+        except TimeoutError:
+            raise ProviderError(0, f"Request to {self.base_url} timed out") from None
         except urllib.error.URLError as exc:
             raise ProviderError(0, f"Connection to {self.base_url} failed: {exc.reason}") from None
         if not body.strip():
@@ -200,17 +212,24 @@ class Client:
         return decoded if isinstance(decoded, dict) else {"data": decoded}
 
     def download(self, url: str) -> bytes:
-        """Fetch a result file.
+        """Fetch a result file from the gateway, with the key.
 
-        No API key is sent: result URLs are their own grants, and providers
-        reject a download that attaches one.
+        ``url`` is a path on the gateway's own host; an address on any other
+        host is refused, so the key never leaves it.
         """
-        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        url = urljoin(self.base_url, url)
+        if urlsplit(url)[:2] != urlsplit(self.base_url)[:2]:
+            raise ProviderError(0, f"Refused a download from another address: {url}")
+        request = urllib.request.Request(
+            url, headers={"Authorization": self._headers["Authorization"], "User-Agent": USER_AGENT}
+        )
         try:
-            with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT) as response:
+            with _OPENER.open(request, timeout=DOWNLOAD_TIMEOUT) as response:
                 return response.read()
         except urllib.error.HTTPError as exc:
             raise ProviderError(exc.code, f"Download failed ({exc.code}) for {url}") from None
+        except TimeoutError:
+            raise ProviderError(0, f"Download timed out for {url}") from None
         except urllib.error.URLError as exc:
             raise ProviderError(0, f"Download failed for {url}: {exc.reason}") from None
 

@@ -1,12 +1,12 @@
-# AGENTS.md — engine-template
+# AGENTS.md — engine-vividallusion
 
 Rules for anyone changing the skeleton, and for anyone starting an engine from
 it.
 
 ## The property to protect
 
-**The template is green out of the box.** Its own tests pass and the shared
-conformance suite passes against the built-in `template/*` models. A stranger's
+**The engine is green out of the box.** Its own tests pass and the shared
+conformance suite passes against the built-in `va/*` models. A stranger's
 first run must be green before they change anything, so any red afterwards is
 their change.
 

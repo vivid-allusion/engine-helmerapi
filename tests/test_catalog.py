@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from engine_template.catalog import (  # noqa: E402
+from engine_vividallusion.catalog import (  # noqa: E402
     CATEGORY_DIRS,
     Catalog,
     EndpointSpec,
@@ -20,7 +20,7 @@ from engine_template.catalog import (  # noqa: E402
     load_catalog,
 )
 
-PACKAGE = Path(__file__).resolve().parent.parent / "engine_template"
+PACKAGE = Path(__file__).resolve().parent.parent / "engine_vividallusion"
 
 
 def copy_catalogue(tmp_path):
@@ -36,13 +36,7 @@ def write_status(tmp_path, payload):
 
 def test_the_shipped_catalogue_parses():
     catalog = load_catalog()
-    assert len(catalog) == 4
-    assert catalog.models() == [
-        "template/image-edit",
-        "template/image-to-video",
-        "template/text-to-image",
-        "template/upscale",
-    ]
+    assert catalog.models() == ["va/google/nano-banana-2.1"]
 
 
 def test_every_entry_declares_a_category_that_matches_its_folder():
@@ -53,63 +47,91 @@ def test_every_entry_declares_a_category_that_matches_its_folder():
         assert spec.prompt_mode in ("required", "optional", "none")
 
 
-def test_prompt_modes_are_read_from_the_entry():
-    catalog = load_catalog()
-    assert catalog.get("template/text-to-image").prompt_required
-    assert catalog.get("template/upscale").prompt_never
-    assert not catalog.get("template/upscale").prompt_required
+VIDEO = """id = "x-video"
+category = "VID"
+endpoint = "x/image-to-video"
+[general]
+kind = "video"
+image_url_param = "image_url"
+slots = ["last_image_url"]
+"""
+
+UPSCALE = """id = "x-upscale"
+category = "IMG"
+endpoint = "x/upscale"
+[general]
+kind = "image"
+prompt = "none"
+image_url_param = "image_urls"
+media_lists = ["image_urls"]
+"""
 
 
-def test_media_keys_and_slots_are_read_from_the_entry():
-    catalog = load_catalog()
-    video = catalog.get("template/image-to-video")
+def shapes(tmp_path):
+    """The shapes the seed catalogue lacks, written as entries to read."""
+    for folder, name, text in (("VID-Models", "video", VIDEO), ("IMG-Models", "upscale", UPSCALE)):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / f"{name}.toml").write_text(text, encoding="utf-8")
+    return load_catalog(tmp_path)
+
+
+def test_prompt_modes_are_read_from_the_entry(tmp_path):
+    catalog = shapes(tmp_path)
+    assert load_catalog().get("va/google/nano-banana-2.1").prompt_required
+    assert catalog.get("x/upscale").prompt_never
+    assert not catalog.get("x/upscale").prompt_required
+
+
+def test_media_keys_and_slots_are_read_from_the_entry(tmp_path):
+    catalog = shapes(tmp_path)
+    video = catalog.get("x/image-to-video")
     assert video.image_url_param == "image_url"
     assert video.slots == ("last_image_url",)
-    upscale = catalog.get("template/upscale")
+    upscale = catalog.get("x/upscale")
     assert upscale.array_media("image_urls")
     assert not upscale.array_media("image_url")
 
 
 def test_a_model_nobody_has_called_is_experimental():
     catalog = load_catalog()
-    assert catalog.status("template/text-to-image") == "experimental"
+    assert catalog.status("va/google/nano-banana-2.1") == "experimental"
 
 
 def test_status_json_overrides_the_entry(tmp_path):
     root = copy_catalogue(tmp_path)
     write_status(
         tmp_path,
-        {"endpoints": {"template/text-to-image": {"status": "proven", "ok": 5, "fail": 0}}},
+        {"endpoints": {"va/google/nano-banana-2.1": {"status": "proven", "ok": 5, "fail": 0}}},
     )
     catalog = load_catalog(root)
-    assert catalog.status("template/text-to-image") == "proven"
-    assert catalog.status("template/upscale") == "experimental"
+    assert catalog.status("va/google/nano-banana-2.1") == "proven"
+    assert catalog.status("va/google/other-model") == "experimental"
 
 
 def test_a_plain_string_status_is_accepted(tmp_path):
     root = copy_catalogue(tmp_path)
-    write_status(tmp_path, {"endpoints": {"template/text-to-image": "beta"}})
-    assert load_catalog(root).status("template/text-to-image") == "beta"
+    write_status(tmp_path, {"endpoints": {"va/google/nano-banana-2.1": "beta"}})
+    assert load_catalog(root).status("va/google/nano-banana-2.1") == "beta"
 
 
 def test_a_bogus_status_value_is_ignored(tmp_path):
     root = copy_catalogue(tmp_path)
-    write_status(tmp_path, {"endpoints": {"template/text-to-image": {"status": "amazing"}}})
-    assert load_catalog(root).status("template/text-to-image") == "experimental"
+    write_status(tmp_path, {"endpoints": {"va/google/nano-banana-2.1": {"status": "amazing"}}})
+    assert load_catalog(root).status("va/google/nano-banana-2.1") == "experimental"
 
 
 def test_a_malformed_status_file_degrades_without_raising(tmp_path):
     root = copy_catalogue(tmp_path)
     (tmp_path / "status.json").write_text("{not json", encoding="utf-8")
     catalog = load_catalog(root)
-    assert len(catalog) == 4
-    assert catalog.status("template/text-to-image") == "experimental"
+    assert len(catalog) == 1
+    assert catalog.status("va/google/nano-banana-2.1") == "experimental"
 
 
 def test_a_status_file_of_the_wrong_shape_degrades(tmp_path):
     root = copy_catalogue(tmp_path)
     write_status(tmp_path, ["not", "a", "mapping"])
-    assert load_catalog(root).status("template/text-to-image") == "experimental"
+    assert load_catalog(root).status("va/google/nano-banana-2.1") == "experimental"
 
 
 def test_a_missing_catalogue_is_empty_not_an_error(tmp_path):

@@ -1,20 +1,33 @@
-# engine-template
+# engine-vividallusion
 
-The skeleton a new engine starts from. Copy it, rename it, fill the catalogue —
-or let `new_engine.py` do all three from the provider's OpenAPI document.
+Vivid Allusion as a generator in Helmer: it runs on the one Helmer key
+(`HELMER_API_KEY`) through Helmer's own gateway (`docs/contracts.md` v0.3 §3 in
+helmer-gateway). Built from `engine-template`.
 
-**The property that matters: the template is green out of the box.** Its own
-tests pass and the shared conformance suite passes against the built-in
-`skeleton` endpoints. A stranger's first run is green before they change
-anything, so any red afterwards is their own change, not a broken starting
-point.
+- **One address.** The base URL comes from the profile (`base_url`) and is
+  refused before any request unless it is `https` and its host is in
+  `hosts.ALLOWED_HOSTS` (working names; the Owner picks the final ones).
+- **No redirects.** A redirect is refused, for JSON calls and downloads alike,
+  so the key never goes to another address.
+- **No double charge.** Each file is one `POST /generations` with
+  `Idempotency-Key` = SHA-256 of the run id, the source path and the profile's
+  `rerun` count. A network retry, a timeout included, reuses the key; only a
+  person's deliberate re-run raises `rerun`.
+- **Results.** Polls with `?wait=20`, downloads each output with the key, and
+  puts `generation_id`, `model`, `charged_credits` and `timings` in
+  `OutputFile.metadata`.
+- **No POSIX-only calls**: it runs on Windows.
+
+Reference-file uploads, the error vocabulary and model-list generation from the
+server are later rows.
 
 ## What is in it
 
 ```
-engine_template/
+engine_vividallusion/
 ├── engine.py          validate → per file → submit → poll → download → result
 ├── datatypes.py       InputFile, OutputFile, ProgressEvent, EngineError
+├── hosts.py           the gateway hosts the engine will call
 ├── metadata.py        identity constants, standard library only
 ├── catalog.py         endpoint TOMLs + status.json, with a safe fallback
 ├── transport.py       one JSON client, one downloader, one error vocabulary

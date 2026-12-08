@@ -20,6 +20,7 @@ an error that will fail every remaining file.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import threading
 import time
@@ -27,8 +28,10 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+from uuid import uuid4
 
-from . import outputs, tasks, transport
+from . import hosts, outputs, tasks, transport
 from .catalog import Catalog, EndpointSpec, load_catalog
 from .datatypes import EngineError, InputFile, OutputFile, ProgressEvent
 from .payloads import build_input, compose_prompt
@@ -38,15 +41,15 @@ DEFAULT_TASK_TIMEOUT = 3600.0
 
 #: The provider's own paths. A new engine changes these three constants and
 #: nothing else in this file.
-SUBMIT_PATH = "predictions"
-STATUS_PATH = "predictions/{id}"
+SUBMIT_PATH = "generations"
+STATUS_PATH = "generations/{id}"
 
 
 class Engine:
-    PLATFORM: str = "template"
-    PROVIDER_NAME: str = "Template"
-    PROVIDER_HOMEPAGE: str = "https://template.invalid"
-    API_KEY_ENV_VAR: str = "TEMPLATE_API_KEY"
+    PLATFORM: str = "vividallusion"
+    PROVIDER_NAME: str = "Vivid Allusion"
+    PROVIDER_HOMEPAGE: str = "https://helmer.sh"
+    API_KEY_ENV_VAR: str = "HELMER_API_KEY"
     API_KEY_PATTERN: str = r".+"
     BASE_URL: str = transport.DEFAULT_BASE_URL
 
@@ -64,6 +67,8 @@ class Engine:
         self._prefix = profile.get("prompt_prefix", "")
         self._suffix = profile.get("prompt_suffix", "")
         self._base_url = str(profile.get("base_url") or profile.get("api_base_url") or self.BASE_URL)
+        self._run_id = str(profile.get("run_id") or uuid4().hex)
+        self._rerun = int(profile.get("rerun") or 0)
         self._poll_interval = _non_negative_float(profile.get("poll_interval"), DEFAULT_POLL_INTERVAL)
         self._task_timeout = _non_negative_float(profile.get("timeout_seconds"), DEFAULT_TASK_TIMEOUT)
         self._concurrency = profile.get("concurrency", 1)
@@ -129,7 +134,9 @@ class Engine:
             for warning in warnings:
                 self._emit(f"{prefix} ⚠️  {warning}", level="warning")
 
-            record = self._dispatch(api_payload, prefix)
+            started = time.monotonic()
+            record = self._dispatch(spec.model, api_payload, item, prefix)
+            elapsed = time.monotonic() - started
             urls = tasks.output_urls(record)
             self._emit(f"{prefix} 📦 Payload: {api_payload}")
             saved = self._save_results(
@@ -152,7 +159,13 @@ class Engine:
                     path=saved_path,
                     status="ok",
                     media_type=media_type,
-                    metadata={"api_payload": api_payload},
+                    metadata={
+                        "api_payload": api_payload,
+                        "generation_id": record["id"],
+                        "model": spec.model,
+                        "charged_credits": (record.get("cost") or {}).get("charged_credits"),
+                        "timings": tasks.timings(record, elapsed),
+                    },
                 )
                 for saved_path in saved
             ]
@@ -193,10 +206,16 @@ class Engine:
 
     # ── provider calls ────────────────────────────────────────────────────
 
-    def _dispatch(self, payload: dict, prefix: str) -> dict:
+    def _dispatch(self, model: str, payload: dict, item: InputFile, prefix: str) -> dict:
         """Submit the job, wait for it, return its terminal record."""
         request = self._make_request(prefix)
-        job = tasks.submit(request, SUBMIT_PATH, payload, emit=self._emit, prefix=prefix)
+        source = str(item.path)
+        # The same key on every network retry; only a person's re-run changes it.
+        key = hashlib.sha256(f"{self._run_id}\n{source}\n{self._rerun}".encode()).hexdigest()
+        body = tasks.submit_body(model, payload, str(self._profile.get("project") or ""), source)
+        job = tasks.submit(
+            request, SUBMIT_PATH, body, headers={"Idempotency-Key": key}, emit=self._emit, prefix=prefix
+        )
         return tasks.await_job(
             request,
             job,
@@ -301,6 +320,12 @@ class Engine:
             raise EngineError(
                 f"Invalid 'concurrency' in profile: {self._concurrency!r} — "
                 "must be a whole number >= 1"
+            )
+        url = urlsplit(self._base_url)
+        if url.scheme != "https" or url.hostname not in hosts.ALLOWED_HOSTS:
+            raise EngineError(
+                f"Refusing {self._base_url}: the address must be https on one of "
+                f"{', '.join(hosts.ALLOWED_HOSTS)}"
             )
         if not self._resolve_api_key():
             raise EngineError(f"{self.API_KEY_ENV_VAR} not set in environment or .env file")

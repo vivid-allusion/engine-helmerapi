@@ -10,17 +10,14 @@ from __future__ import annotations
 from engine_conformance import Behaviours, Call, Connector, Provider
 
 
-class TemplateConnector(Connector):
-    package = "engine_template"
+class VividAllusionConnector(Connector):
+    package = "engine_vividallusion"
 
-    entries = {
-        "text_to_image": "IMG-Models/template-text-to-image.toml",
-        "image_to_video": "VID-Models/template-image-to-video.toml",
-        "prompt_optional": "IMG-Models/template-image-edit.toml",
-        "prompt_none": "IMG-Models/template-upscale.toml",
-    }
+    #: The seed has one model shape: a required prompt and no media. The other
+    #: roles are absent, so the rules that need them skip with that reason.
+    entries = {"text_to_image": "IMG-Models/va-google-nano-banana-2.1.toml"}
 
-    #: The template talks to the provider over urllib, so there is no vendor
+    #: The engine talks to the gateway over urllib, so there is no vendor
     #: library to keep out of the import path.
     provider_modules = ()
 
@@ -31,12 +28,14 @@ class TemplateConnector(Connector):
         class FakeClient:
             def request_json(self, method, path, payload=None, *, headers=None, params=None):
                 if method == "POST":
-                    provider.calls.append(Call(kind="submit", payload=payload, path=path))
+                    assert headers and headers.get("Idempotency-Key"), "a job needs its Idempotency-Key"
+                    flat = {**payload["params"], **{k: payload[k] for k in ("prompt",) if k in payload}}
+                    provider.calls.append(Call(kind="submit", payload=flat, path=path))
                     if behaviours.submit_error is not None:
                         raise behaviours.submit_error
                     if state["submit"]:
                         raise state["submit"].pop(0)
-                    return {"id": "job-1", "status": "starting"}
+                    return {"id": "gen_1", "status": "queued"}
 
                 provider.calls.append(Call(kind="poll", path=path))
                 if behaviours.poll_error is not None:
@@ -45,9 +44,9 @@ class TemplateConnector(Connector):
                 index = min(state["polls"], len(statuses) - 1)
                 state["polls"] += 1
                 status = statuses[index]
-                record = {"id": "job-1", "status": status}
+                record = {"id": "gen_1", "status": status}
                 if status == "succeeded":
-                    record["output"] = list(behaviours.result_urls)
+                    record["outputs"] = [{"url": url} for url in behaviours.result_urls]
                 return record
 
             def download(self, url):

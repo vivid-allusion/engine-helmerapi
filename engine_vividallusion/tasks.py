@@ -1,9 +1,9 @@
 """The asynchronous job surface: submit, poll, collect.
 
-Replicate-shaped::
+The gateway's (contracts v0.3 §3)::
 
-    POST /predictions            -> {"id": "...", "status": "starting"}
-    GET  /predictions/<id>       -> {"id", "status", "output", "error"}
+    POST /generations            -> {"id": "gen_...", "status": "queued"}
+    GET  /generations/<id>?wait=20 -> {"id", "status", "outputs": [{"url"}], "cost", "error"}
 
 Kept apart from ``engine.py`` so the batch loop stays about control flow. The
 caller passes its retrying request function, its emit hook and its timing.
@@ -24,8 +24,8 @@ RequestFn = Callable[..., dict]
 EmitFn = Callable[[str], None]
 
 #: Statuses a job can still leave on its own.
-LIVE_STATUSES = frozenset({"starting", "queued", "pending", "processing", "running", "in_progress"})
-SUCCESS_STATUSES = frozenset({"succeeded", "success", "completed", "complete", "done"})
+LIVE_STATUSES = frozenset({"queued", "running"})
+SUCCESS_STATUSES = frozenset({"succeeded"})
 
 
 def is_terminal(status: object) -> bool:
@@ -80,7 +80,7 @@ def await_job(
             )
         if poll_interval:
             time.sleep(poll_interval)
-        record = request("GET", path)
+        record = request("GET", path, params={"wait": "20"})
         if not isinstance(record, dict):
             raise ProviderError(200, f"The provider returned no record for job {job_id}")
         status = str(record.get("status") or "")
@@ -96,27 +96,29 @@ def await_job(
 
 
 def output_urls(record: dict) -> list[str]:
-    """Result URLs from a finished job, in the order the provider gave them.
+    """Result paths from a finished job, in the order the gateway gave them."""
+    return [
+        str(item["url"]) for item in record.get("outputs") or [] if isinstance(item, dict) and item.get("url")
+    ]
 
-    The output may be a URL, a list of URLs, or a mapping that carries URLs in
-    named fields — providers differ, and guessing wrong means saving nothing.
-    """
-    output = record.get("output")
-    if output is None:
-        return []
-    if isinstance(output, str):
-        return [output] if output.strip() else []
-    if isinstance(output, list):
-        return [str(item) for item in output if isinstance(item, str) and item.strip()]
-    if isinstance(output, dict):
-        urls: list[str] = []
-        for value in output.values():
-            if isinstance(value, str) and value.startswith(("http://", "https://")):
-                urls.append(value)
-            elif isinstance(value, list):
-                urls.extend(str(item) for item in value if isinstance(item, str) and item.strip())
-        return urls
-    return []
+
+def submit_body(model: str, payload: dict, project: str, client_ref: str) -> dict:
+    """The gateway's body for one generation: the prompt apart from the params."""
+    params = dict(payload)
+    body = {"model": model}
+    if "prompt" in params:
+        body["prompt"] = params.pop("prompt")
+    body.update(params=params, inputs=[])
+    if project:
+        body["project"] = project
+    body["client_ref"] = client_ref
+    return body
+
+
+def timings(record: dict, elapsed: float) -> dict:
+    """The gateway's own timestamps and the client's elapsed seconds."""
+    stamps = {key: record[key] for key in ("created_at", "started_at", "finished_at") if record.get(key)}
+    return {**stamps, "elapsed_seconds": round(elapsed, 3)}
 
 
 def _failure_message(record: dict) -> str:

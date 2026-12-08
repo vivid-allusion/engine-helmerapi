@@ -12,24 +12,52 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from engine_template import Engine, EngineError, InputFile  # noqa: E402
-from engine_template import engine as engine_module  # noqa: E402
-from engine_template.transport import ProviderError  # noqa: E402
+from engine_vividallusion import Engine, EngineError, InputFile  # noqa: E402
+from engine_vividallusion import engine as engine_module  # noqa: E402
+from engine_vividallusion.catalog import Catalog, EndpointSpec, load_catalog  # noqa: E402
+from engine_vividallusion.transport import ProviderError  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"pixels"
 MP4 = b"\x00\x00\x00\x18ftypmp42" + b"pixels"
 
-T2I = "template/text-to-image"
-I2V = "template/image-to-video"
-UPSCALE = "template/upscale"
+T2I = "va/google/nano-banana-2.1"
+
+# The seed catalogue has one model shape. The payload builder still has to
+# handle the others, so these stand in for them without being catalogue entries.
+TYPED = "test/typed"
+I2V = "test/image-to-video"
+UPSCALE = "test/upscale"
+STAND_INS = [
+    EndpointSpec(
+        id=TYPED, model=TYPED, kind="image",
+        params={
+            "aspect_ratio": {"type": "select"},
+            "num_outputs": {"type": "integer"},
+        },
+    ),
+    EndpointSpec(
+        id=I2V, model=I2V, kind="video", image_url_param="image_url", slots=("last_image_url",),
+    ),
+    EndpointSpec(
+        id=UPSCALE, model=UPSCALE, kind="image", prompt_mode="none",
+        image_url_param="image_urls", media_lists=("image_urls",),
+    ),
+]
 
 
-def accepted(job_id="job_1"):
-    return {"id": job_id, "status": "starting"}
+def accepted(job_id="gen_1"):
+    return {"id": job_id, "status": "queued"}
 
 
-def succeeded(url="https://cdn.template.invalid/out.png"):
-    return {"id": "job_1", "status": "succeeded", "output": url}
+def succeeded(url="/v1/generations/gen_1/outputs/0"):
+    urls = [url] if isinstance(url, str) else url
+    return {
+        "id": "gen_1",
+        "status": "succeeded",
+        "outputs": [{"url": u} for u in urls],
+        "cost": {"charged_credits": 33600},
+        "created_at": "2026-12-08T05:00:00Z",
+    }
 
 
 class FakeClient:
@@ -59,7 +87,7 @@ class FakeClient:
 def make_engine(tmp_path, monkeypatch, client, **profile):
     monkeypatch.setattr(Engine, "_client", lambda self: client)
     base = {
-        "platform": "template",
+        "platform": "vividallusion",
         "endpoint": T2I,
         "media_type": "image",
         "parameters": {},
@@ -70,7 +98,9 @@ def make_engine(tmp_path, monkeypatch, client, **profile):
         "prompt_suffix": "",
     }
     base.update(profile)
-    return Engine(base, tmp_path, api_key="test-key")
+    engine = Engine(base, tmp_path, api_key="test-key")
+    engine._catalog = Catalog({spec.model: spec for spec in [*load_catalog().specs(), *STAND_INS]})
+    return engine
 
 
 def markdown(tmp_path, name="shot.md", prompt="a paper lantern", refs=None,
@@ -88,7 +118,7 @@ def markdown(tmp_path, name="shot.md", prompt="a paper lantern", refs=None,
 
 def test_happy_path_saves_the_result_and_records_the_payload(tmp_path, monkeypatch):
     client = FakeClient([accepted(), succeeded()])
-    engine = make_engine(tmp_path, monkeypatch, client, parameters={"aspect_ratio": "16:9"})
+    engine = make_engine(tmp_path, monkeypatch, client, parameters={"size": "2k"})
     events = []
     engine._on_progress = events.append
 
@@ -96,12 +126,23 @@ def test_happy_path_saves_the_result_and_records_the_payload(tmp_path, monkeypat
 
     assert [r.status for r in results] == ["ok"]
     assert results[0].path.read_bytes() == PNG
-    assert results[0].metadata["api_payload"] == {
-        "aspect_ratio": "16:9",
+    metadata = results[0].metadata
+    assert metadata["api_payload"] == {"size": "2k", "prompt": "a paper lantern"}
+    assert metadata["generation_id"] == "gen_1"
+    assert metadata["model"] == T2I
+    assert metadata["charged_credits"] == 33600
+    assert metadata["timings"]["created_at"] == "2026-12-08T05:00:00Z"
+    assert "elapsed_seconds" in metadata["timings"]
+    assert [call["path"] for call in client.calls] == ["generations", "generations/gen_1"]
+    assert client.calls[0]["payload"] == {
+        "model": T2I,
         "prompt": "a paper lantern",
+        "params": {"size": "2k"},
+        "inputs": [],
+        "client_ref": str(tmp_path / "shot.md"),
     }
-    assert [call["path"] for call in client.calls] == ["predictions", "predictions/job_1"]
-    assert client.downloads == ["https://cdn.template.invalid/out.png"]
+    assert client.calls[1]["params"] == {"wait": "20"}
+    assert client.downloads == ["/v1/generations/gen_1/outputs/0"]
     assert any(event.message.startswith("[1/1] 📡") for event in events)
 
 
@@ -125,7 +166,7 @@ def test_an_empty_prompt_fails_before_any_call(tmp_path, monkeypatch):
 
 
 def test_media_routes_to_the_declared_key_and_named_slot(tmp_path, monkeypatch):
-    client = FakeClient([accepted(), succeeded("https://cdn.template.invalid/out.mp4")], payload=MP4)
+    client = FakeClient([accepted(), succeeded("/v1/generations/gen_1/outputs/0")], payload=MP4)
     engine = make_engine(tmp_path, monkeypatch, client, endpoint=I2V, media_type="video")
     item = markdown(
         tmp_path,
@@ -133,7 +174,7 @@ def test_media_routes_to_the_declared_key_and_named_slot(tmp_path, monkeypatch):
         references={"last_image_url": ["https://cdn.template.invalid/last.png"]},
     )
     results = engine.run([item])
-    body = client.calls[0]["payload"]
+    body = client.calls[0]["payload"]["params"]
     assert body["image_url"] == "https://cdn.template.invalid/first.png"
     assert body["last_image_url"] == "https://cdn.template.invalid/last.png"
     assert results[0].path.suffix == ".mp4"
@@ -143,7 +184,7 @@ def test_an_array_media_key_carries_the_whole_list(tmp_path, monkeypatch):
     client = FakeClient([accepted(), succeeded()])
     engine = make_engine(tmp_path, monkeypatch, client, endpoint=UPSCALE)
     engine.run([markdown(tmp_path, prompt="", refs=["https://a/1.png", "https://a/2.png"])])
-    assert client.calls[0]["payload"]["image_urls"] == ["https://a/1.png", "https://a/2.png"]
+    assert client.calls[0]["payload"]["params"]["image_urls"] == ["https://a/1.png", "https://a/2.png"]
 
 
 def test_a_single_url_key_with_two_urls_refuses_loudly(tmp_path, monkeypatch):
@@ -170,7 +211,7 @@ def test_a_promptless_model_gets_no_prompt_key(tmp_path, monkeypatch):
     client = FakeClient([accepted(), succeeded()])
     engine = make_engine(tmp_path, monkeypatch, client, endpoint=UPSCALE)
     engine.run([markdown(tmp_path, prompt="ignored", refs=["https://a/1.png"])])
-    assert "prompt" not in client.calls[0]["payload"]
+    assert "prompt" not in client.calls[0]["payload"]["params"]
 
 
 def test_an_undeclared_parameter_is_dropped_and_warned(tmp_path, monkeypatch):
@@ -179,26 +220,26 @@ def test_an_undeclared_parameter_is_dropped_and_warned(tmp_path, monkeypatch):
     events = []
     engine._on_progress = events.append
     engine.run([markdown(tmp_path)])
-    assert "fps" not in client.calls[0]["payload"]
+    assert "fps" not in client.calls[0]["payload"]["params"]
     assert any("does not declare 'fps'" in event.message for event in events)
 
 
 def test_unset_parameters_are_omitted_not_sent_blank(tmp_path, monkeypatch):
     client = FakeClient([accepted(), succeeded()])
     engine = make_engine(
-        tmp_path, monkeypatch, client, parameters={"aspect_ratio": "", "num_outputs": 2}
+        tmp_path, monkeypatch, client, endpoint=TYPED, parameters={"aspect_ratio": "", "num_outputs": 2}
     )
     engine.run([markdown(tmp_path)])
-    body = client.calls[0]["payload"]
+    body = client.calls[0]["payload"]["params"]
     assert "aspect_ratio" not in body
     assert body["num_outputs"] == 2
 
 
 def test_scalars_are_coerced_to_the_declared_type(tmp_path, monkeypatch):
     client = FakeClient([accepted(), succeeded()])
-    engine = make_engine(tmp_path, monkeypatch, client, parameters={"num_outputs": "3"})
+    engine = make_engine(tmp_path, monkeypatch, client, endpoint=TYPED, parameters={"num_outputs": "3"})
     engine.run([markdown(tmp_path)])
-    assert client.calls[0]["payload"]["num_outputs"] == 3
+    assert client.calls[0]["payload"]["params"]["num_outputs"] == 3
 
 
 def test_a_success_with_no_output_is_an_error(tmp_path, monkeypatch):
@@ -252,7 +293,7 @@ def test_several_outputs_get_their_own_names(tmp_path, monkeypatch):
 
 def test_a_missing_key_is_a_preflight_error(tmp_path, monkeypatch):
     engine = Engine({"endpoint": T2I, "parameters": {}}, tmp_path)
-    with pytest.raises(EngineError, match="TEMPLATE_API_KEY"):
+    with pytest.raises(EngineError, match="HELMER_API_KEY"):
         engine.run([markdown(tmp_path)])
 
 
@@ -282,12 +323,27 @@ def test_a_parallel_run_matches_a_serial_one(tmp_path, monkeypatch):
     assert [r.status for r in serial] == [r.status for r in parallel] == ["ok"] * 3
 
 
-def test_the_standby_shelf_filters_by_media_type():
-    from engine_template import list_standby_profiles
+def test_no_standby_profile_ships():
+    from engine_vividallusion import list_standby_profiles
 
-    image = list_standby_profiles("IMG")
-    video = list_standby_profiles("VID")
-    assert image and video
-    assert all(path.parent.name == "IMG" for path in image)
-    assert all(path.parent.name == "VID" for path in video)
-    assert list_standby_profiles("nope") == []
+    assert list_standby_profiles() == []
+
+
+def test_an_address_off_the_list_is_refused_before_any_call(tmp_path, monkeypatch):
+    client = FakeClient([])
+    for base_url in ("https://evil.example/v1", "http://pay.helmer.sh/v1"):
+        engine = make_engine(tmp_path, monkeypatch, client, base_url=base_url)
+        with pytest.raises(EngineError, match="Refusing"):
+            engine.run([markdown(tmp_path)])
+    assert client.calls == []
+
+
+def test_a_retry_keeps_the_key_and_a_rerun_changes_it(tmp_path, monkeypatch):
+    def key_of(**profile):
+        client = FakeClient([accepted(), succeeded()])
+        engine = make_engine(tmp_path, monkeypatch, client, run_id="run-1", **profile)
+        engine.run([markdown(tmp_path)])
+        return client.calls[0]["headers"]["Idempotency-Key"]
+
+    assert key_of() == key_of()
+    assert key_of() != key_of(rerun=1)

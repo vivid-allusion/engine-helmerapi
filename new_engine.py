@@ -27,11 +27,12 @@ import json
 import re
 import shutil
 import sys
+from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from pathlib import Path
 
 TEMPLATE_ROOT = Path(__file__).resolve().parent
-PACKAGE = "engine_template"
+PACKAGE = "engine_vividallusion"
 
 #: Words that put an operation outside the engine's scope (SCOPE.md).
 #: Transcription and embeddings are not generation: no Generator reads them.
@@ -458,12 +459,13 @@ class Connector(Connector):
         class FakeClient:
             def request_json(self, method, path, payload=None, *, headers=None, params=None):
                 if method == "POST":
-                    provider.calls.append(Call(kind="submit", payload=payload, path=path))
+                    flat = {{**payload["params"], **{{k: payload[k] for k in ("prompt",) if k in payload}}}}
+                    provider.calls.append(Call(kind="submit", payload=flat, path=path))
                     if behaviours.submit_error is not None:
                         raise behaviours.submit_error
                     if state["submit"]:
                         raise state["submit"].pop(0)
-                    return {{"id": "job-1", "status": "starting"}}
+                    return {{"id": "gen_1", "status": "queued"}}
 
                 provider.calls.append(Call(kind="poll", path=path))
                 if behaviours.poll_error is not None:
@@ -472,9 +474,9 @@ class Connector(Connector):
                 index = min(state["polls"], len(statuses) - 1)
                 state["polls"] += 1
                 status = statuses[index]
-                record = {{"id": "job-1", "status": status}}
+                record = {{"id": "gen_1", "status": status}}
                 if status == "succeeded":
-                    record["output"] = list(behaviours.result_urls)
+                    record["outputs"] = [{{"url": url}} for url in behaviours.result_urls]
                 return record
 
             def download(self, url):
@@ -554,8 +556,8 @@ def an_input(tmp_path, prompt="a paper lantern"):
 
 def test_a_good_run_saves_a_file_and_records_the_payload(tmp_path, monkeypatch):
     client = FakeClient([
-        {{"id": "job-1", "status": "starting"}},
-        {{"id": "job-1", "status": "succeeded", "output": ["https://cdn.invalid/out.png"]}},
+        {{"id": "gen_1", "status": "queued"}},
+        {{"id": "gen_1", "status": "succeeded", "outputs": [{{"url": "/v1/generations/gen_1/outputs/0"}}]}},
     ])
     results = make_engine(tmp_path, monkeypatch, client).run([an_input(tmp_path)])
     assert [result.status for result in results] == ["ok"]
@@ -707,18 +709,20 @@ def rewrite_identity(destination: Path, provider: str, display: str, homepage: s
                      base_url: str, submit_path: str, status_path: str) -> None:
     package = f"engine_{provider}"
     replacements = [
-        ("engine_template", package),
-        ('PLATFORM = "template"', f'PLATFORM = "{provider}"'),
-        ('PLATFORM: str = "template"', f'PLATFORM: str = "{provider}"'),
-        ('PROVIDER_NAME = "Template"', f'PROVIDER_NAME = "{display}"'),
-        ('PROVIDER_NAME: str = "Template"', f'PROVIDER_NAME: str = "{display}"'),
-        ("https://template.invalid", homepage),
-        ("TEMPLATE_API_KEY", f"{provider.upper()}_API_KEY"),
+        ("engine_vividallusion", package),
+        ('PLATFORM = "vividallusion"', f'PLATFORM = "{provider}"'),
+        ('PLATFORM: str = "vividallusion"', f'PLATFORM: str = "{provider}"'),
+        ('PROVIDER_NAME = "Vivid Allusion"', f'PROVIDER_NAME = "{display}"'),
+        ('PROVIDER_NAME: str = "Vivid Allusion"', f'PROVIDER_NAME: str = "{display}"'),
+        ("https://helmer.sh", homepage),
+        ("HELMER_API_KEY", f"{provider.upper()}_API_KEY"),
         ('BASE_URL: str = transport.DEFAULT_BASE_URL', f'BASE_URL: str = "{base_url}"'),
-        ('SUBMIT_PATH = "predictions"', f'SUBMIT_PATH = "{submit_path}"'),
-        ('STATUS_PATH = "predictions/{id}"', f'STATUS_PATH = "{status_path}"'),
-        ('USER_AGENT = "engine-template/0.1"', f'USER_AGENT = "{package}/0.1"'),
-        ('DEFAULT_BASE_URL = "https://api.template.invalid/v1"', f'DEFAULT_BASE_URL = "{base_url}"'),
+        ('SUBMIT_PATH = "generations"', f'SUBMIT_PATH = "{submit_path}"'),
+        ('STATUS_PATH = "generations/{id}"', f'STATUS_PATH = "{status_path}"'),
+        ('ALLOWED_HOSTS = ("pay.helmer.sh", "pay-staging.helmer.sh")',
+         f'ALLOWED_HOSTS = ("{urlsplit(base_url).hostname}",)'),
+        ('USER_AGENT = "engine-vividallusion/0.1"', f'USER_AGENT = "{package}/0.1"'),
+        ('DEFAULT_BASE_URL = "https://pay.helmer.sh/v1"', f'DEFAULT_BASE_URL = "{base_url}"'),
     ]
     for path in destination.rglob("*"):
         if path.is_file() and path.suffix in (".py", ".md", ".toml", ".yaml", ".yml"):
@@ -737,8 +741,8 @@ def scaffold(provider: str, schema_path: Path, destination: Path, *, display: st
     display = display or humanise(provider)
     homepage = homepage or f"https://{provider}.com"
     base_url = base_url or f"https://api.{provider}.com/v1"
-    submit_path = submit_path or "predictions"
-    status_path = status_path or "predictions/{id}"
+    submit_path = submit_path or "generations"
+    status_path = status_path or "generations/{id}"
 
     spec = load_schema(schema_path)
     operations, skipped = collect(spec, provider)

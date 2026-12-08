@@ -1,0 +1,30 @@
+id = "va-google-nano-banana-2.1"
+label = "Google · Nano Banana 2.1"
+category = "IMG"
+platform = "vividallusion"
+endpoint = "va/google/nano-banana-2.1"
+status = "coming_soon"
+description = "Google's image model, run through the Helmer gateway. One image a job."
+
+[pricing]
+unit = "image"
+currency = "USD"
+price_1k = 0.0336
+price_2k = 0.0504
+price_4k = 0.113
+price_source = "Google's own pricing page, source [3] of the gateway's catalogue seed"
+price_read_on = "2026-12-04"
+
+[general]
+kind = "image"
+prompt = "required"
+
+[params.size]
+label = "Size"
+type = "select"
+default = "1k"
+options = [
+  { value = "1k", label = "1K" },
+  { value = "2k", label = "2K" },
+  { value = "4k", label = "4K" },
+]
