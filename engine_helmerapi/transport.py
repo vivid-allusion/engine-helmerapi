@@ -211,6 +211,25 @@ class Client:
             raise ProviderError(200, f"Unreadable response body: {body[:_MAX_ERROR_CHARS]}") from None
         return decoded if isinstance(decoded, dict) else {"data": decoded}
 
+    def upload(self, path: str, data: bytes) -> dict:
+        """POST a file's raw bytes (not JSON); the gateway answers with its input id."""
+        request = urllib.request.Request(
+            f"{self.base_url}/{path.lstrip('/')}", data=data, method="POST",
+            headers={**self._headers, "Content-Type": "application/octet-stream"},
+        )
+        try:
+            with _OPENER.open(request, timeout=self.timeout) as response:
+                decoded = json.loads(response.read().decode("utf-8", "replace"))
+        except urllib.error.HTTPError as exc:
+            raise self._http_error(exc) from None
+        except TimeoutError:
+            raise ProviderError(0, f"Upload to {self.base_url} timed out") from None
+        except urllib.error.URLError as exc:
+            raise ProviderError(0, f"Connection to {self.base_url} failed: {exc.reason}") from None
+        except ValueError:
+            raise ProviderError(200, "Unreadable response to an upload") from None
+        return decoded if isinstance(decoded, dict) else {}
+
     def download(self, url: str) -> bytes:
         """Fetch a result file from the gateway, with the key.
 

@@ -34,7 +34,7 @@ from uuid import uuid4
 from . import hosts, outputs, tasks, transport
 from .catalog import Catalog, EndpointSpec, load_catalog
 from .datatypes import EngineError, InputFile, OutputFile, ProgressEvent
-from .payloads import build_input, compose_prompt
+from .payloads import build_input, compose_prompt, primary_key
 
 DEFAULT_POLL_INTERVAL = 2.0
 DEFAULT_TASK_TIMEOUT = 3600.0
@@ -77,6 +77,8 @@ class Engine:
         self._client_lock = threading.Lock()
         self._consecutive_retryable = 0
         self._counter_lock = threading.Lock()
+        self._uploaded: dict[str, str] = {}
+        self._upload_lock = threading.Lock()
 
     # ── entry point ───────────────────────────────────────────────────────
 
@@ -134,8 +136,9 @@ class Engine:
             for warning in warnings:
                 self._emit(f"{prefix} ⚠️  {warning}", level="warning")
 
+            inputs = self._upload_references(api_payload, primary_key(self._profile, spec), item)
             started = time.monotonic()
-            record = self._dispatch(spec.model, api_payload, item, prefix)
+            record = self._dispatch(spec.model, api_payload, item, prefix, inputs)
             elapsed = time.monotonic() - started
             urls = tasks.output_urls(record)
             self._emit(f"{prefix} 📦 Payload: {api_payload}")
@@ -206,13 +209,53 @@ class Engine:
 
     # ── provider calls ────────────────────────────────────────────────────
 
-    def _dispatch(self, model: str, payload: dict, item: InputFile, prefix: str) -> dict:
+    def _upload_references(self, payload: dict, primary: str, item: InputFile) -> list[dict]:
+        """Move the local reference files out of ``payload`` into gateway inputs.
+
+        Only ids reach the gateway: never a path, a file name or an address.
+        """
+        slots = set(item.references)
+        if item.reference_urls:
+            slots.add(primary)
+        inputs = []
+        for slot in sorted(slots):
+            value = payload.pop(slot, None)
+            for ref in [value] if isinstance(value, str) else value or []:
+                inputs.append({"slot": slot, "input_id": self._upload(ref)})
+        return inputs
+
+    def _upload(self, ref: str) -> str:
+        if ref.lower().startswith(("http://", "https://")):
+            raise EngineError(
+                f"Reference {ref} is a web address; the gateway takes only local files as references"
+            )
+        with self._upload_lock:
+            if ref not in self._uploaded:
+                path = Path(ref)
+                try:
+                    data = path.read_bytes()
+                except OSError as exc:
+                    raise EngineError(f"Cannot read reference {path.name}: {exc.strerror or exc}") from None
+                try:
+                    answer = self._client().upload("generations/inputs", data)
+                except transport.ProviderError as exc:
+                    if exc.status in (413, 422):
+                        raise EngineError(f"{path.name}: {exc}") from None
+                    raise
+                if not answer.get("input_id"):
+                    raise EngineError(f"The gateway accepted {path.name} but returned no input id")
+                self._uploaded[ref] = str(answer["input_id"])
+            return self._uploaded[ref]
+
+    def _dispatch(
+        self, model: str, payload: dict, item: InputFile, prefix: str, inputs: list[dict]
+    ) -> dict:
         """Submit the job, wait for it, return its terminal record."""
         request = self._make_request(prefix)
         source = str(item.path)
         # The same key on every network retry; only a person's re-run changes it.
         key = hashlib.sha256(f"{self._run_id}\n{source}\n{self._rerun}".encode()).hexdigest()
-        body = tasks.submit_body(model, payload, str(self._profile.get("project") or ""), source)
+        body = tasks.submit_body(model, payload, str(self._profile.get("project") or ""), source, inputs)
         job = tasks.submit(
             request, SUBMIT_PATH, body, headers={"Idempotency-Key": key}, emit=self._emit, prefix=prefix
         )

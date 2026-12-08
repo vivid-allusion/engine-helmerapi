@@ -102,13 +102,15 @@ def output_urls(record: dict) -> list[str]:
     ]
 
 
-def submit_body(model: str, payload: dict, project: str, client_ref: str) -> dict:
+def submit_body(
+    model: str, payload: dict, project: str, client_ref: str, inputs: list[dict] | None = None
+) -> dict:
     """The gateway's body for one generation: the prompt apart from the params."""
     params = dict(payload)
     body = {"model": model}
     if "prompt" in params:
         body["prompt"] = params.pop("prompt")
-    body.update(params=params, inputs=[])
+    body.update(params=params, inputs=inputs or [])
     if project:
         body["project"] = project
     body["client_ref"] = client_ref

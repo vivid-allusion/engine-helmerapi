@@ -66,6 +66,8 @@ class FakeClient:
         self.payload = payload
         self.calls = []
         self.downloads = []
+        self.uploads = []
+        self.upload_script = []
 
     def request_json(self, method, path, payload=None, *, headers=None, params=None):
         self.calls.append(
@@ -75,6 +77,13 @@ class FakeClient:
         if not self.script:
             raise AssertionError(f"unexpected extra request: {method} {path}")
         response = self.script.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    def upload(self, path, data):
+        self.uploads.append({"path": path, "data": data})
+        response = self.upload_script.pop(0) if self.upload_script else {"input_id": f"in_{len(self.uploads)}"}
         if isinstance(response, Exception):
             raise response
         return response
@@ -165,26 +174,100 @@ def test_an_empty_prompt_fails_before_any_call(tmp_path, monkeypatch):
     assert client.calls == []
 
 
+def ref_file(tmp_path, name, data=PNG):
+    path = tmp_path / name
+    path.write_bytes(data)
+    return str(path)
+
+
 def test_media_routes_to_the_declared_key_and_named_slot(tmp_path, monkeypatch):
     client = FakeClient([accepted(), succeeded("/v1/generations/gen_1/outputs/0")], payload=MP4)
     engine = make_engine(tmp_path, monkeypatch, client, endpoint=I2V, media_type="video")
     item = markdown(
         tmp_path,
-        refs=["https://cdn.template.invalid/first.png"],
-        references={"last_image_url": ["https://cdn.template.invalid/last.png"]},
+        refs=[ref_file(tmp_path, "first.png", b"first")],
+        references={"last_image_url": [ref_file(tmp_path, "last.png", b"last")]},
     )
     results = engine.run([item])
-    body = client.calls[0]["payload"]["params"]
-    assert body["image_url"] == "https://cdn.template.invalid/first.png"
-    assert body["last_image_url"] == "https://cdn.template.invalid/last.png"
+    body = client.calls[0]["payload"]
+    assert "image_url" not in body["params"] and "last_image_url" not in body["params"]
+    assert body["inputs"] == [
+        {"slot": "image_url", "input_id": "in_1"},
+        {"slot": "last_image_url", "input_id": "in_2"},
+    ]
+    assert [u["data"] for u in client.uploads] == [b"first", b"last"]
+    assert client.uploads[0]["path"] == "generations/inputs"
     assert results[0].path.suffix == ".mp4"
 
 
 def test_an_array_media_key_carries_the_whole_list(tmp_path, monkeypatch):
     client = FakeClient([accepted(), succeeded()])
     engine = make_engine(tmp_path, monkeypatch, client, endpoint=UPSCALE)
-    engine.run([markdown(tmp_path, prompt="", refs=["https://a/1.png", "https://a/2.png"])])
-    assert client.calls[0]["payload"]["params"]["image_urls"] == ["https://a/1.png", "https://a/2.png"]
+    refs = [ref_file(tmp_path, "1.png", b"1"), ref_file(tmp_path, "2.png", b"2")]
+    engine.run([markdown(tmp_path, prompt="", refs=refs)])
+    assert client.calls[0]["payload"]["inputs"] == [
+        {"slot": "image_urls", "input_id": "in_1"},
+        {"slot": "image_urls", "input_id": "in_2"},
+    ]
+
+
+def test_a_file_shared_by_several_jobs_is_uploaded_once(tmp_path, monkeypatch):
+    client = FakeClient([accepted("gen_1"), succeeded(), accepted("gen_2"), succeeded()])
+    engine = make_engine(tmp_path, monkeypatch, client, endpoint=UPSCALE)
+    ref = ref_file(tmp_path, "shared.png")
+    engine.run([markdown(tmp_path, "a.md", refs=[ref]), markdown(tmp_path, "b.md", refs=[ref])])
+    assert len(client.uploads) == 1
+    posted = [c["payload"] for c in client.calls if c["method"] == "POST"]
+    assert [p["inputs"] for p in posted] == [[{"slot": "image_urls", "input_id": "in_1"}]] * 2
+
+
+def test_a_web_address_reference_errors_that_job_and_goes_nowhere(tmp_path, monkeypatch):
+    client = FakeClient([accepted(), succeeded()])
+    engine = make_engine(tmp_path, monkeypatch, client, endpoint=UPSCALE)
+    results = engine.run([
+        markdown(tmp_path, "web.md", refs=["https://example.com/x.png"]),
+        markdown(tmp_path, "ok.md", refs=[ref_file(tmp_path, "r.png")]),
+    ])
+    assert [r.status for r in results] == ["error", "ok"]
+    assert "web address" in results[0].error_msg
+    assert len(client.uploads) == 1
+
+
+def test_a_413_names_the_file_and_the_next_job_runs(tmp_path, monkeypatch):
+    client = FakeClient([accepted(), succeeded()])
+    client.upload_script = [ProviderError(413, "Pictures may be at most 20 MB.")]
+    engine = make_engine(tmp_path, monkeypatch, client, endpoint=UPSCALE)
+    results = engine.run([
+        markdown(tmp_path, "big.md", refs=[ref_file(tmp_path, "huge.png")]),
+        markdown(tmp_path, "next.md", refs=[ref_file(tmp_path, "small.png")]),
+    ])
+    assert [r.status for r in results] == ["error", "ok"]
+    assert "huge.png" in results[0].error_msg and "20 MB" in results[0].error_msg
+
+
+def test_a_422_on_upload_errors_that_job_with_the_reason(tmp_path, monkeypatch):
+    client = FakeClient([accepted(), succeeded()])
+    client.upload_script = [ProviderError(422, "This file type is not accepted: GIF.")]
+    engine = make_engine(tmp_path, monkeypatch, client, endpoint=UPSCALE)
+    results = engine.run([
+        markdown(tmp_path, "gif.md", refs=[ref_file(tmp_path, "a.gif")]),
+        markdown(tmp_path, "next.md", refs=[ref_file(tmp_path, "b.png")]),
+    ])
+    assert [r.status for r in results] == ["error", "ok"]
+    assert "not accepted: GIF" in results[0].error_msg
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_refused_key_on_upload_stops_the_run(tmp_path, monkeypatch, status):
+    client = FakeClient([])
+    client.upload_script = [ProviderError(status, "This Helmer key is not accepted.")]
+    engine = make_engine(tmp_path, monkeypatch, client, endpoint=UPSCALE)
+    results = engine.run([
+        markdown(tmp_path, f"{n}.md", refs=[ref_file(tmp_path, f"{n}.png", bytes([n]))]) for n in (1, 2)
+    ])
+    assert [r.status for r in results] == ["error"]
+    assert "not accepted" in results[0].error_msg
+    assert len(client.uploads) == 1 and client.calls == []
 
 
 def test_a_single_url_key_with_two_urls_refuses_loudly(tmp_path, monkeypatch):
@@ -200,7 +283,7 @@ def test_a_text_only_model_refuses_media_per_file(tmp_path, monkeypatch):
     client = FakeClient([accepted(), succeeded()])
     engine = make_engine(tmp_path, monkeypatch, client)
     results = engine.run(
-        [markdown(tmp_path, "with-ref.md", refs=["https://a/1.png"]), markdown(tmp_path, "clean.md")]
+        [markdown(tmp_path, "with-ref.md", refs=[ref_file(tmp_path, "1.png")]), markdown(tmp_path, "clean.md")]
     )
     assert results[0].status == "error"
     assert "takes no media input" in results[0].error_msg
@@ -210,7 +293,7 @@ def test_a_text_only_model_refuses_media_per_file(tmp_path, monkeypatch):
 def test_a_promptless_model_gets_no_prompt_key(tmp_path, monkeypatch):
     client = FakeClient([accepted(), succeeded()])
     engine = make_engine(tmp_path, monkeypatch, client, endpoint=UPSCALE)
-    engine.run([markdown(tmp_path, prompt="ignored", refs=["https://a/1.png"])])
+    engine.run([markdown(tmp_path, prompt="ignored", refs=[ref_file(tmp_path, "1.png")])])
     assert "prompt" not in client.calls[0]["payload"]["params"]
 
 

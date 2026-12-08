@@ -460,6 +460,9 @@ class Connector(Connector):
             def request_json(self, method, path, payload=None, *, headers=None, params=None):
                 if method == "POST":
                     flat = {{**payload["params"], **{{k: payload[k] for k in ("prompt",) if k in payload}}}}
+                    for i in payload["inputs"]:
+                        flat.setdefault(i["slot"], []).append(i["input_id"])
+                    flat = {{k: v[0] if isinstance(v, list) and len(v) == 1 else v for k, v in flat.items()}}
                     provider.calls.append(Call(kind="submit", payload=flat, path=path))
                     if behaviours.submit_error is not None:
                         raise behaviours.submit_error
@@ -488,6 +491,8 @@ class Connector(Connector):
 
         fake = FakeClient()
         monkeypatch.setattr(self.engine_class(), "_client", lambda _self: fake)
+        # The suite's references are addresses it reads back from the payload; the id stands in for them.
+        monkeypatch.setattr(self.engine_class(), "_upload", lambda _self, ref: ref)
         return provider
 '''
 
